@@ -124,6 +124,20 @@ Full wiring diagram and photographs:
 [Heltec LoRa 32 Peripherals — Meshtastic Docs](https://meshtastic.org/docs/hardware/devices/heltec-automation/lora32/peripherals/)
 
 ---
+## Flashing
+ 
+The easiest way to flash Mesh Finder is through your browser using the ESP Web Flasher — no drivers or software install required.
+ 
+1. Plug the Heltec V3 into USB
+2. Put it in download mode: **hold BOOT, tap RST, release BOOT**
+3. Go to [esp.huhn.me](https://esp.huhn.me/) and click **Connect**
+4. Select the correct COM port from the list
+5. Click **+ ADD FILE**, set the address to `0x0`, and select `mesh-finder-merged.bin`
+6. Click **Program** and wait for it to complete
+7. Press **RST** to reboot into Mesh Finder
+> ℹ️ Use a known-good USB data cable — charge-only cables won't work. If no COM port appears, try a different cable or port first before installing drivers.
+ 
+
 
 ## License
 
