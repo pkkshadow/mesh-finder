@@ -51,7 +51,7 @@ class BleLink {
     } writeCallbacks{this};
     NimBLECharacteristic* tx=nullptr;
     std::atomic<uint16_t> command{0};
-    char pending[2560]{};
+    char pending[8192]{};
     size_t used=0, offset=0;
     uint32_t lastNotify=0;
 public:

@@ -81,10 +81,10 @@ void nodeText(const Node& n, char (&label)[12], char (&range)[22]) {
 }
 void sendBle() {
     if (!ble.ready()) return;
-    char line[110];
+    char line[320];
     // A leading newline lets the phone recover after a dropped notification.
     ble.send("\n");
-    snprintf(line,sizeof line,"S|2|%d|%lu|%s|%d|%s|%d|%d|%d|%d|%d|%d|%d|%d\n",rx.store.count,
+    snprintf(line,sizeof line,"S|3|%d|%lu|%s|%d|%s|%d|%d|%d|%d|%d|%d|%d|%d\n",rx.store.count,
         (unsigned long)rx.frames,gpsState(),millivolts,
         rx.error?"Offline":presets[rx.index].name,ui.masked,ui.single,ui.metric,
         ui.expiry,ui.timeout,ui.dim,ui.gps,storage);
@@ -93,9 +93,20 @@ void sendBle() {
         const Node& n=rx.store.nodes[i];
         char label[12], range[22];
         nodeText(n,label,range);
-        snprintf(line,sizeof line,"N|%d|%s|%s|%d|%lu|%s|%s\n",i,label,
+        char id[9]{};
+        if (!ui.masked) snprintf(id,sizeof id,"%08lx",(unsigned long)n.id);
+        char lat[18]{}, lon[18]{}, alt[16]{};
+        if (!ui.masked && n.positioned) {
+            snprintf(lat,sizeof lat,"%.7f",n.lat*1e-7);
+            snprintf(lon,sizeof lon,"%.7f",n.lon*1e-7);
+            if(n.hasAltitude) snprintf(alt,sizeof alt,"%ld",(long)n.altitude);
+        }
+        snprintf(line,sizeof line,"N|%d|%s|%s|%d|%lu|%s|%s|%s|%s|%s|%s|%d|%d|%d|%.2f|%.1f|%.1f|%.1f|%.1f|%.1f|%s|%ld|%.1f|%d\n",i,label,
             presets[n.preset].name,n.rssi,
-            (unsigned long)((millis()-n.heard)/1000),n.type(),range);
+            (unsigned long)((millis()-n.heard)/1000),n.type(),range,id,lat,lon,
+            ui.masked?"":n.fullName,n.hardware,n.role,n.battery,n.voltage,
+            n.channelUse,n.airUse,n.temperature,n.humidity,n.pressure,alt,
+            n.positioned?(long)((millis()-n.positionTime)/1000):-1L,n.snr,n.hops);
         ble.send(line);
     }
     ble.send("E\n");
@@ -294,7 +305,7 @@ void setup() {
         oled.dim(ui.dim);
         oled.clearDisplay();
         header("MESH FINDER / V3");
-        row(24,"Stock OLED  v1.3-settings2");
+        row(24,"Stock OLED  v1.4-details");
         row(40,"Starting receiver...");
         oled.display();
     }
@@ -306,7 +317,7 @@ void setup() {
     rx.tune(0,true);
     ble.start();
     lastInput=millis();
-    Serial.printf("Mesh Finder stock v1.3-settings2 OLED=%d radioErr=%d prefs=%d BLE=%d\n",screenOK,rx.error,storage,ble.active);
+    Serial.printf("Mesh Finder stock v1.4-details OLED=%d radioErr=%d prefs=%d BLE=%d\n",screenOK,rx.error,storage,ble.active);
     paint();
 }
 void loop() {
