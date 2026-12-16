@@ -35,9 +35,9 @@ button:hover,button:focus-visible{background:#40555d}#tap{background:var(--green
 <div class=row><h2>Frames per minute</h2><small id=peak></small></div>
 <div id=bars class=chart></div><div class=row><small>15 min ago</small><small>Now</small></div>
 <p id=summary></p></section>
-<section class=panel><div class=row><h2>Heard nodes</h2><small id=mask></small></div>
+<section class=panel><div class=row><h2>Unverified nodes</h2><small id=mask></small></div>
 <p id=details></p><div id=list></div></section>
-<p>Bearings use true north. Distances use the receiver’s current fix and the last reported position. A relayed position can be far from the radio that sent the frame.</p>
+<p>Public-channel reports can be forged or replayed. Treat every node and coordinate as unverified. Bearings use true north. Distances use the receiver’s current fix and the last reported position. A relayed position can be far from the radio that sent the frame.</p>
 </main>
 <script>
 const $=id=>document.getElementById(id), put=(id,value)=>$(id).textContent=value;
@@ -82,7 +82,7 @@ else {
   const n=nodes[index], menu=['Home      Open','WiFi      '+(ap?'Stop':'Start'),'Privacy   '+(masked?'On':'Off'),'Units     '+(metric?'Metric':'US'),'Radio     '+(single?'LongFast':'Cycle'),'Expiry    '+ttl[expiry]+' min','Screen    '+sleep[timeout],'Light     '+(dim?'Dim':'Normal'),'GPS power '+(gps?'On':'Off')];
   let lines=[
    ['MESH FINDER      V3',(single?'Fixed':'Cycle')+' / '+preset,'3 nodes  GPS '+state,'3.91 V',(masked?'Private':'Visible')+'  WiFi '+(ap?'on':'off')],
-   ['HEARD NODES',(index+1)+'/3 '+n.label+' '+n.age+'s',n.range,n.preset+' '+n.type,n.posAge<0?'Signal -72 dBm':'Position '+n.posAge+'s ago',n.posAge<0?'':masked?'Location hidden':['+40.00456 -74.97629','','+39.96946 -75.00210'][index]],
+   ['UNVERIFIED NODES',(index+1)+'/3 '+n.label+' '+n.age+'s',n.range,n.preset+' '+n.type,n.posAge<0?'Signal -72 dBm':'Position '+n.posAge+'s ago',n.posAge<0?'':masked?'Location hidden':['+40.00456 -74.97629','','+39.96946 -75.00210'][index]],
    ['GPS / GT-U7','Receiver '+state,gps?(fixed?'9':'3')+' satellites':'Satellites --',fixed?'HDOP 1.1':'HDOP --',fixed?'Fix age 411 ms':'No current fix'],
    ['ACTIVITY / 15 MIN','86 frames','12 positions','','▁▂▄▃▆▄▂ ▁▃▅█▄▃▂'],
    ['SETTINGS',...menu.map((v,i)=>(i===cursor?'>':' ')+v).slice(cursor-cursor%4,cursor-cursor%4+4)],

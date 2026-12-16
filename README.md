@@ -1,6 +1,6 @@
 # Mesh Finder · Stock Heltec V3
 
-**1.1 RC2 is a review build.** This branch adds a source implementation for the onboard 128 × 64 SSD1306, SX1262 and an external GT-U7 GPS. It has not been tested on a physical stock board. It does not drive an ST7789.
+**1.1 RC3 is a review build.** The onboard 128 × 64 SSD1306, SX1262 and GT-U7 wiring were exercised with RC2 on a stock Heltec V3. RC3 adds replay protection and unverified labels. RC3 has passed software tests and has not been flashed. It does not drive an ST7789.
 
 [Download the interactive preview](preview/index.html) and open the saved HTML file locally. Tap the simulated PRG button, try losing GPS, or reveal the example positions. The phone view uses the same renderer as the firmware. The OLED is an illustration. No board, network connection or live coordinates are needed.
 
@@ -11,12 +11,12 @@
 | View | What it shows |
 | --- | --- |
 | Home | Radio mode and current preset, active nodes, GPS status, battery voltage, privacy and Wi-Fi state |
-| Heard nodes | Up to 20 senders, last heard age, packet type and preset. Text-only senders show No position. Turn privacy off to see the short name or ID, coordinates and, with a fresh GPS fix, true bearing and distance. |
+| Unverified nodes | Up to 20 reported senders, last heard age, packet type and preset. Text-only senders show No position. Turn privacy off to see the short name or ID, coordinates and, with a fresh GPS fix, true bearing and distance. |
 | GPS | Distinguishes receiver off, no data, searching and a current fix. Shows satellite count, HDOP and fix age when available. |
 | Activity | Frames per minute for the last 15 minutes including the current minute, plus session totals for frames and accepted position updates |
 | Phone | Read-only overview and list of all active entries, refreshed every two seconds. No internet or external assets needed. |
 
-Bearing is measured clockwise from true north. It is not a turn instruction. A relayed report can come from far away. Treat public positions as unverified, possibly delayed or deliberately imprecise. The timestamp is the time of receipt. Distance uses GPS coordinates, never signal strength.
+Bearing is measured clockwise from true north. It is not a turn instruction. A relayed report can come from far away. The OLED and dashboard label node reports as unverified. The public channel key is known, so an attacker can forge a sender or coordinates. Recent packet IDs are remembered per node to reject repeated packets. This memory is limited to 32 IDs per node and cannot authenticate a sender or prevent every older replay. Treat positions as possibly delayed or deliberately imprecise. The timestamp is the time of receipt. Distance uses GPS coordinates, never signal strength.
 
 ## Indoor check
 
@@ -49,7 +49,7 @@ A stale GPS fix stops bearing and distance calculations after five seconds. No b
 
 The radio listens on the default US frequency slot for one preset at a time. Cycle includes LongFast, ShortTurbo, ShortFast, ShortSlow, MediumFast, MediumSlow, LongMod, LongSlow, legacy VLongSlow, MediumTurbo and LongTurbo. Cycling can miss packets. Select LongFast to stay there continuously. LoRa is receive-only. Enabling the local Wi-Fi dashboard does transmit Wi-Fi traffic.
 
-Frames count successful radio reads, including frames that cannot be decoded. Only decoded public text broadcasts, NodeInfo with a short name and valid Position reports on the matching standard public AES-CTR channel update the node list. Text content is discarded. Direct messages, nonstandard slots, private channels and AEAD are unsupported. The name comes from a separate NodeInfo report. A text or NodeInfo update refreshes the node age without refreshing its position. Expired coordinates disappear even if the sender is still active. Repeating the latest packet ID does not refresh expiry. When full, the least recently heard sender is replaced. A radio error leaves the display available and triggers a retry every 30 seconds.
+Frames count successful radio reads, including frames that cannot be decoded. Only decoded public text broadcasts, NodeInfo with a short name and valid Position reports on the matching standard public AES-CTR channel update the node list. Text content is discarded. Direct messages, nonstandard slots, private channels and AEAD are unsupported. The name comes from a separate NodeInfo report. A text or NodeInfo update refreshes the node age without refreshing its position. Expired coordinates disappear even if the sender is still active. Repeating any of the last 32 packet IDs for a node does not refresh its activity or position age. When full, the least recently heard sender is replaced. A radio error leaves the display available and triggers a retry every 30 seconds.
 
 ## Hardware
 
@@ -78,11 +78,11 @@ python tools/check_image.py
 
 The build embeds the phone page without the demo controls or sample data. The checker validates both ESP32-S3 images, partition boundaries and the embedded app. The build produces `.pio/build/stock_v3/firmware.factory.bin` for offset 0x0. A factory image can overwrite existing firmware and settings. Back up the specific board before any future installation.
 
-* [Stock V3 review image](firmware/mesh-finder-stock-v3-1.1-rc2.bin) and [SHA-256](firmware/SHA256SUMS) are for this branch.
-* The root `mesh-finder-merged.bin` is the unchanged legacy release. Its original source was unavailable. RC2 is a reimplementation and needs hardware validation.
+* [Stock V3 review image](firmware/mesh-finder-stock-v3-1.1-rc3.bin) and [SHA-256](firmware/SHA256SUMS) are for this branch.
+* The root `mesh-finder-merged.bin` is the unchanged legacy release. Its original source was unavailable. RC3 is a reimplementation and needs hardware validation.
 
 For host tests compile `tests/core.cpp` with a C++17 compiler and `include` on the include path, then run the executable. With Python Playwright and Chrome installed, run `python tests/preview.py` after building. The browser test intercepts dashboard requests locally.
 
-Before promoting RC2, check the onboard screen, PRG wake and menu, GPS acquisition and loss, one known public report, expiry, power cycling, battery readings and dashboard shutdown on a stock V3. The serial health log uses 115200 baud and omits position data and passwords.
+Before promoting RC3, check the onboard screen, PRG wake and menu, GPS acquisition and loss, one known public report, expiry, power cycling, battery readings and dashboard shutdown on a stock V3. The serial health log uses 115200 baud and omits position data and passwords.
 
 See [LICENSE](LICENSE).

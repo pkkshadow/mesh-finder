@@ -31,9 +31,14 @@ int main() {
     assert(s.add({10,50,4},message));
     assert(!s.add({10,52,3},location));
     assert(s.nodes[0].positioned && s.nodes[0].lat==100 && s.nodes[0].positionTime==20);
-    s.expire(120,100);
+    assert(s.add({10,60,5},location));
+    assert(s.add({10,70,6},message));
+    assert(!s.add({10,80,3},location));
+    assert(!s.add({10,90,5},location));
+    assert(s.nodes[0].heard==70 && s.nodes[0].positionTime==60);
+    s.expire(160,100);
     assert(s.count==1 && !s.nodes[0].positioned && !s.nodes[0].lat);
-    s.expire(150,100);
+    s.expire(170,100);
     assert(s.count==0);
     assert(s.add({1,UINT32_MAX-11,99},info));
     assert(s.add({1,UINT32_MAX-10,1},message));
