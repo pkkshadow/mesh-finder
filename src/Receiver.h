@@ -26,7 +26,15 @@ class Receiver {
         mbedtls_aes_free(&ctx);
         Report r;
         if (err || !parse({b+16,len-16},r)) return;
-        Node node{sender,now,little(b+8),0,0,int(lround(radio.getRSSI())),index};
+        Node node;
+        node.id=sender;
+        node.heard=now;
+        node.packet=little(b+8);
+        node.rssi=int(lround(radio.getRSSI()));
+        node.snr=radio.getSNR();
+        int hopLimit=b[12]&7, hopStart=(b[12]>>5)&7;
+        node.hops=hopStart>0 && hopStart>=hopLimit?hopStart-hopLimit:-1;
+        node.preset=index;
         if (store.add(node,r) && r.port==3) ++positions;
     }
 public:
