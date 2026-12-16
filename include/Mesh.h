@@ -118,6 +118,7 @@ inline bool parse(Reader data, Report& out) {
 }
 
 struct Node {
+    static constexpr uint8_t recentLimit=32;
     uint32_t id=0, heard=0, packet=0;
     int32_t lat=0, lon=0;
     int rssi=0, preset=0;
@@ -125,6 +126,8 @@ struct Node {
     uint32_t positionTime=0, positionPacket=0;
     bool positioned=false;
     uint32_t kind=0;
+    uint32_t recent[recentLimit]{};
+    uint8_t recentCount=0, recentNext=0;
     const char* type() const {
         return kind==1 ? "Text" : kind==4 ? "Info" : "Position";
     }
@@ -139,8 +142,8 @@ struct Store {
         for (int i=0;i<count;i++) {
             if (nodes[i].id==n.id) {
                 const Node& prev=nodes[i];
-                if (prev.packet==n.packet ||
-                    (r.port==3 && prev.positioned && n.packet==prev.positionPacket)) return false;
+                for (uint8_t k=0;k<prev.recentCount;k++)
+                    if (prev.recent[k]==n.packet) return false;
                 slot=i;
                 memcpy(n.name,prev.name,5);
                 n.lat=prev.lat;
@@ -148,6 +151,9 @@ struct Store {
                 n.positionTime=prev.positionTime;
                 n.positionPacket=prev.positionPacket;
                 n.positioned=prev.positioned;
+                memcpy(n.recent,prev.recent,sizeof n.recent);
+                n.recentCount=prev.recentCount;
+                n.recentNext=prev.recentNext;
                 break;
             }
             if (n.heard-nodes[i].heard>n.heard-nodes[oldest].heard) oldest=i;
@@ -161,6 +167,9 @@ struct Store {
             n.lat=r.lat;
             n.lon=r.lon;
         }
+        n.recent[n.recentNext]=n.packet;
+        n.recentNext=(n.recentNext+1)%Node::recentLimit;
+        if (n.recentCount<Node::recentLimit) ++n.recentCount;
         if (slot==20) slot=oldest;
         if (slot==count) ++count;
         nodes[slot]=n;

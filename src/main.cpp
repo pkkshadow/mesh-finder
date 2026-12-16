@@ -195,7 +195,7 @@ void paint() {
         if (!storage) hint="Settings not saved";
         break;
     case Positions:
-        header("HEARD NODES");
+        header("UNVERIFIED NODES");
         if (!s.count) {
             row(17,"No nodes heard yet");
             row(30,"%s",preset);
@@ -290,7 +290,7 @@ void setup() {
         oled.dim(ui.dim);
         oled.clearDisplay();
         header("MESH FINDER / V3");
-        row(24,"Stock OLED  v1.1-rc2");
+        row(24,"Stock OLED  v1.1-rc3");
         row(40,"Starting receiver...");
         oled.display();
     }
@@ -304,7 +304,7 @@ void setup() {
     SPI.begin(9,11,10,8);
     rx.tune(0,true);
     lastInput=millis();
-    Serial.printf("Mesh Finder stock v1.1-rc2 OLED=%d radioErr=%d prefs=%d\n",screenOK,rx.error,storage);
+    Serial.printf("Mesh Finder stock v1.1-rc3 OLED=%d radioErr=%d prefs=%d\n",screenOK,rx.error,storage);
     paint();
 }
 void loop() {
