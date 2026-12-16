@@ -83,7 +83,7 @@ struct Report {
     int32_t lat=0, lon=0;
     char label[5]{};
 };
-// Only public broadcast Position and User fields reach the display.
+// Count nonempty text broadcasts without copying their content into reports.
 inline bool parse(Reader data, Report& out) {
     out = {};
     Field f;
@@ -93,6 +93,7 @@ inline bool parse(Reader data, Report& out) {
         if (f.tag==8) out.port=f.value;
         if (f.tag==18) body={f.bytes,f.length};
     }
+    if (out.port==1) return body.left!=0;
     if (out.port!=3 && out.port!=4) return false;
     bool lat=false, lon=false;
     while (body.left) {
@@ -121,31 +122,45 @@ struct Node {
     int32_t lat=0, lon=0;
     int rssi=0, preset=0;
     char name[5]{};
+    uint32_t positionTime=0, positionPacket=0;
+    bool positioned=false;
+    uint32_t kind=0;
+    const char* type() const {
+        return kind==1 ? "Text" : kind==4 ? "Info" : "Position";
+    }
 };
 struct Store {
     Node nodes[20]{};
-    struct Name {uint32_t id; char label[5];} names[20]{};
-    int count=0, nextName=0, selected=0;
-    void remember(uint32_t id, const Report& r) {
-        for (auto &n:nodes) if (n.id==id) memcpy(n.name,r.label,5);
-        for (auto &n:names) if (n.id==id) { memcpy(n.label,r.label,5); return; }
-        Name& n=names[nextName];
-        nextName=(nextName+1)%20;
-        n.id=id;
-        memcpy(n.label,r.label,5);
-    }
-    bool add(Node n) {
+    int count=0, selected=0;
+    // A new sender may have no coordinates. Message activity and position
+    // freshness have independent clocks, even for interleaved relays.
+    bool add(Node n, const Report& r) {
         int oldest=0, slot=count;
         for (int i=0;i<count;i++) {
             if (nodes[i].id==n.id) {
-                if (nodes[i].packet==n.packet) return false;
+                const Node& prev=nodes[i];
+                if (prev.packet==n.packet ||
+                    (r.port==3 && prev.positioned && n.packet==prev.positionPacket)) return false;
                 slot=i;
-                memcpy(n.name,nodes[i].name,5);
+                memcpy(n.name,prev.name,5);
+                n.lat=prev.lat;
+                n.lon=prev.lon;
+                n.positionTime=prev.positionTime;
+                n.positionPacket=prev.positionPacket;
+                n.positioned=prev.positioned;
                 break;
             }
             if (n.heard-nodes[i].heard>n.heard-nodes[oldest].heard) oldest=i;
         }
-        for (auto &x:names) if (n.id==x.id) memcpy(n.name,x.label,5);
+        n.kind=r.port;
+        if (r.port==4) memcpy(n.name,r.label,5);
+        if (r.port==3) {
+            n.positioned=true;
+            n.positionTime=n.heard;
+            n.positionPacket=n.packet;
+            n.lat=r.lat;
+            n.lon=r.lon;
+        }
         if (slot==20) slot=oldest;
         if (slot==count) ++count;
         nodes[slot]=n;
@@ -156,6 +171,10 @@ struct Store {
         uint32_t current=count ? nodes[selected].id : 0;
         selected=0;
         for (int i=0;i<count;i++) if (now-nodes[i].heard<ttl) {
+            if (nodes[i].positioned && now-nodes[i].positionTime>=ttl) {
+                nodes[i].positioned=false;
+                nodes[i].lat=nodes[i].lon=0;
+            }
             if (nodes[i].id==current) selected=kept;
             nodes[kept++]=nodes[i];
         }

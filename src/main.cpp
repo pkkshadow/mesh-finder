@@ -72,11 +72,12 @@ const char* gpsState() {
 void nodeText(const Node& n, char (&label)[12], char (&range)[22]) {
     if (ui.masked) {
         strcpy(label,"Hidden");
-        strcpy(range,"Privacy on");
+        strcpy(range,n.positioned?"Privacy on":"No position");
         return;
     }
     if (n.name[0]) strcpy(label,n.name);
     else snprintf(label,sizeof label,"!%08lx",(unsigned long)n.id);
+    if (!n.positioned) { strcpy(range,"No position"); return; }
     if (!fix()) { strcpy(range,"Waiting for GPS"); return; }
     double y=gps.location.lat(), x=gps.location.lng(), a=n.lat*1e-7, b=n.lon*1e-7;
     rangeText(range,sizeof range,TinyGPSPlus::distanceBetween(y,x,a,b),
@@ -101,8 +102,9 @@ void api() {
         char label[12], range[22];
         nodeText(n,label,range);
         snprintf(buf,sizeof buf,
-            "%s{\"label\":\"%s\",\"range\":\"%s\",\"age\":%lu,\"preset\":\"%s\",\"rssi\":%d}",
-            i?",":"",label,range,(unsigned long)((millis()-n.heard)/1000),presets[n.preset].name,n.rssi);
+            "%s{\"label\":\"%s\",\"range\":\"%s\",\"age\":%lu,\"preset\":\"%s\",\"rssi\":%d,\"type\":\"%s\",\"posAge\":%ld}",
+            i?",":"",label,range,(unsigned long)((millis()-n.heard)/1000),presets[n.preset].name,n.rssi,n.type(),
+            n.positioned?long((millis()-n.positionTime)/1000):-1L);
         json+=buf;
     }
     json+="]}";
@@ -193,22 +195,23 @@ void paint() {
         if (!storage) hint="Settings not saved";
         break;
     case Positions:
-        header("LAST POSITIONS");
+        header("HEARD NODES");
         if (!s.count) {
-            row(17,"No positions yet");
+            row(17,"No nodes heard yet");
             row(30,"%s",preset);
             row(43,"Expiry %d min",ttlMinutes[ui.expiry]);
         } else {
             const auto& n=s.nodes[s.selected];
             char label[12], range[22];
             nodeText(n,label,range);
-            row(12,"%d/%d  %s",s.selected+1,s.count,label);
+            row(12,"%d/%d %s %lus",s.selected+1,s.count,label,(unsigned long)((millis()-n.heard)/1000));
             row(21,"%s",range);
-            row(30,"%s %lus",presets[n.preset].name,(unsigned long)((millis()-n.heard)/1000));
-            if (!ui.masked) {
-                row(39,"Lat %+.5f",n.lat*1e-7);
-                row(48,"Lon %+.5f",n.lon*1e-7);
-            } else row(41,"Location hidden");
+            row(30,"%s %s",presets[n.preset].name,n.type());
+            if (n.positioned) {
+                row(39,"Position %lus ago",(unsigned long)((millis()-n.positionTime)/1000));
+                if (!ui.masked) row(48,"%+.5f %+.5f",n.lat*1e-7,n.lon*1e-7);
+                else row(48,"Location hidden");
+            } else row(40,"Signal %d dBm",n.rssi);
         }
         break;
     case GPS:
@@ -287,7 +290,7 @@ void setup() {
         oled.dim(ui.dim);
         oled.clearDisplay();
         header("MESH FINDER / V3");
-        row(24,"Stock OLED  v1.1-rc1");
+        row(24,"Stock OLED  v1.1-rc2");
         row(40,"Starting receiver...");
         oled.display();
     }
@@ -301,7 +304,7 @@ void setup() {
     SPI.begin(9,11,10,8);
     rx.tune(0,true);
     lastInput=millis();
-    Serial.printf("Mesh Finder stock v1.1-rc1 OLED=%d radioErr=%d prefs=%d\n",screenOK,rx.error,storage);
+    Serial.printf("Mesh Finder stock v1.1-rc2 OLED=%d radioErr=%d prefs=%d\n",screenOK,rx.error,storage);
     paint();
 }
 void loop() {
@@ -319,8 +322,8 @@ void loop() {
     static uint32_t health=0;
     if (now-health>=30000) {
         health=now;
-        Serial.printf("uptime=%lu OLED=%d radioErr=%d gps=%s heap=%lu\n",
-            (unsigned long)uptime(),screenOK,rx.error,gpsState(),(unsigned long)ESP.getFreeHeap());
+        Serial.printf("uptime=%lu OLED=%d radioErr=%d gps=%s heap=%lu frames=%lu nodes=%d positions=%lu\n",
+            (unsigned long)uptime(),screenOK,rx.error,gpsState(),(unsigned long)ESP.getFreeHeap(),(unsigned long)rx.frames,rx.store.count,(unsigned long)rx.positions);
     }
     if (now-lastPaint>=1000) { lastPaint=now; paint(); }
     delay(1);

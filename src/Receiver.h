@@ -26,9 +26,8 @@ class Receiver {
         mbedtls_aes_free(&ctx);
         Report r;
         if (err || !parse({b+16,len-16},r)) return;
-        if (r.port==4) { store.remember(sender,r); return; }
-        Node node{sender,now,little(b+8),r.lat,r.lon,int(lround(radio.getRSSI())),index};
-        if (store.add(node)) ++positions;
+        Node node{sender,now,little(b+8),0,0,int(lround(radio.getRSSI())),index};
+        if (store.add(node,r) && r.port==3) ++positions;
     }
 public:
     Store store;

@@ -35,7 +35,7 @@ button:hover,button:focus-visible{background:#40555d}#tap{background:var(--green
 <div class=row><h2>Frames per minute</h2><small id=peak></small></div>
 <div id=bars class=chart></div><div class=row><small>15 min ago</small><small>Now</small></div>
 <p id=summary></p></section>
-<section class=panel><div class=row><h2>Last reported positions</h2><small id=mask></small></div>
+<section class=panel><div class=row><h2>Heard nodes</h2><small id=mask></small></div>
 <p id=details></p><div id=list></div></section>
 <p>Bearings use true north. Distances use the receiver’s current fix and the last reported position. A relayed position can be far from the radio that sent the frame.</p>
 </main>
@@ -49,11 +49,11 @@ function draw(d){
  d.history.forEach(n=>{let el=document.createElement('i');el.style.height=(max?100*n/max:0)+'%';el.title=n+' frames';$('bars').append(el)});
  put('summary',d.positions+' position reports · '+(d.sats<0?'Satellites unavailable':d.sats+' satellites')+' · '+Math.floor(d.uptime/60)+' min uptime');
  put('mask',d.masked?'Privacy on':'Visible');
- put('details',d.nodes.length?'Entries expire after '+d.ttl+' min. '+(d.masked?'Use PRG to reveal names and bearings.':'Displayed in device order.'):'Waiting for a public position report.');
+ put('details',d.nodes.length?'Entries expire after '+d.ttl+' min. '+(d.masked?'Use PRG to reveal names and bearings.':'Displayed in device order.'):'Waiting for a public text, NodeInfo or position broadcast.');
  $('list').replaceChildren();
  d.nodes.forEach(n=>{
    const a=document.createElement('div');a.className='entry';
-   for(const v of [n.label,n.preset,n.range,n.age+'s ago']){
+   for(const v of [n.label,n.preset+' / '+n.type,n.range+(n.posAge>=0?' · '+n.posAge+'s':''),'Heard '+n.age+'s ago']){
     let cell=document.createElement('span');cell.textContent=v;a.append(cell)
    }
    $('list').append(a)
@@ -76,13 +76,13 @@ else {
  const names=['HILL','OAK','PINE'], ttl=[10,30,60,5], sleep=['60s','120s','Always','30s'];
  function show(){
   const fixed=gps&&lock, state=!gps?'Off':fixed?'Fix':'Searching', preset=single?'LongFast':'MediumFast';
-  const nodes=names.map((name,i)=>({label:masked?'Hidden':name,age:[12,55,112][i],preset:['LongFast','MediumFast','LongFast'][i],
-   range:masked?'Privacy on':!fixed?'Waiting for GPS':(metric?['074 E  2.1 km','319 NW  750 m','183 S  3.4 km']:['074 E  1.30 mi','319 NW  2461 ft','183 S  2.11 mi'])[i]}));
+  const nodes=names.map((name,i)=>({label:masked?'Hidden':name,age:[12,55,112][i],preset:['LongFast','LongFast','MediumFast'][i],
+   type:i===1?'Text':'Position',posAge:[12,-1,112][i],range:i===1?'No position':masked?'Privacy on':!fixed?'Waiting for GPS':(metric?['074 E  2.1 km','319 NW  750 m','183 S  3.4 km']:['074 E  1.30 mi','319 NW  2461 ft','183 S  2.11 mi'])[i]}));
   draw({masked,nodes,ttl:ttl[expiry],mode:single?'Fixed':'Cycle',preset,gps:state,sats:gps?fixed?9:3:-1,mv:3910,uptime:2680,positions:12,frames:86,history:[1,2,5,3,7,4,2,0,2,3,6,9,5,3,2]});
   const n=nodes[index], menu=['Home      Open','WiFi      '+(ap?'Stop':'Start'),'Privacy   '+(masked?'On':'Off'),'Units     '+(metric?'Metric':'US'),'Radio     '+(single?'LongFast':'Cycle'),'Expiry    '+ttl[expiry]+' min','Screen    '+sleep[timeout],'Light     '+(dim?'Dim':'Normal'),'GPS power '+(gps?'On':'Off')];
   let lines=[
    ['MESH FINDER      V3',(single?'Fixed':'Cycle')+' / '+preset,'3 nodes  GPS '+state,'3.91 V',(masked?'Private':'Visible')+'  WiFi '+(ap?'on':'off')],
-   ['LAST POSITIONS',(index+1)+'/3  '+n.label,n.range,n.preset+' '+n.age+'s',masked?'Location hidden':'Lat '+['+40.00456','+40.00509','+39.96946'][index],masked?'':'Lon '+['-74.97629','-75.00578','-75.00210'][index]],
+   ['HEARD NODES',(index+1)+'/3 '+n.label+' '+n.age+'s',n.range,n.preset+' '+n.type,n.posAge<0?'Signal -72 dBm':'Position '+n.posAge+'s ago',n.posAge<0?'':masked?'Location hidden':['+40.00456 -74.97629','','+39.96946 -75.00210'][index]],
    ['GPS / GT-U7','Receiver '+state,gps?(fixed?'9':'3')+' satellites':'Satellites --',fixed?'HDOP 1.1':'HDOP --',fixed?'Fix age 411 ms':'No current fix'],
    ['ACTIVITY / 15 MIN','86 frames','12 positions','','▁▂▄▃▆▄▂ ▁▃▅█▄▃▂'],
    ['SETTINGS',...menu.map((v,i)=>(i===cursor?'>':' ')+v).slice(cursor-cursor%4,cursor-cursor%4+4)],
