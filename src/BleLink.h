@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #include <NimBLEDevice.h>
+#include <atomic>
 
 // Versioned, newline-delimited records sent in paced 20-byte BLE notifications.
 // The Android client reassembles them before parsing. No message text is sent.
@@ -30,7 +31,26 @@ class BleLink {
             }
         }
     } callbacks{this};
+    struct WriteCallbacks : NimBLECharacteristicCallbacks {
+        BleLink* owner;
+        explicit WriteCallbacks(BleLink* p):owner(p) {}
+        void onWrite(NimBLECharacteristic* characteristic, NimBLEConnInfo& info) override {
+            if (!info.isEncrypted() || !info.isAuthenticated() ||
+                info.getConnHandle()!=owner->pairedHandle) return;
+            const auto value=characteristic->getValue();
+            if (value.size()!=8 || value.data()[0]!='C' || value.data()[1]!='|' ||
+                value.data()[2]!='2' || value.data()[3]!='|' || value.data()[5]!='|' ||
+                value.data()[7]!='\n') return;
+            const char field=char(value.data()[4]), setting=char(value.data()[6]);
+            const bool binary=field=='P' || field=='U' || field=='R' || field=='L' || field=='G';
+            const bool indexed=field=='E' || field=='S';
+            if ((binary && (setting=='0' || setting=='1')) ||
+                (indexed && setting>='0' && setting<='3'))
+                owner->command.store((uint16_t(field)<<8)|uint8_t(setting),std::memory_order_release);
+        }
+    } writeCallbacks{this};
     NimBLECharacteristic* tx=nullptr;
+    std::atomic<uint16_t> command{0};
     char pending[2560]{};
     size_t used=0, offset=0;
     uint32_t lastNotify=0;
@@ -42,6 +62,7 @@ public:
     bool start() {
         if (active) return true;
         used=offset=0;
+        command.store(0);
         pairedHandle=BLE_HS_CONN_HANDLE_NONE;
         passkey=100000+esp_random()%900000;
         if (!NimBLEDevice::init("Mesh Finder")) return false;
@@ -52,7 +73,8 @@ public:
         server->setCallbacks(&callbacks,false);
         auto* service=server->createService(BLE_SERVICE);
         tx=service->createCharacteristic(BLE_TX,NIMBLE_PROPERTY::NOTIFY);
-        service->createCharacteristic(BLE_RX,NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_AUTHEN);
+        auto* rx=service->createCharacteristic(BLE_RX,NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_AUTHEN);
+        rx->setCallbacks(&writeCallbacks);
         if (!server->start()) { NimBLEDevice::deinit(true); tx=nullptr; return false; }
         auto* advertising=NimBLEDevice::getAdvertising();
         advertising->addServiceUUID(BLE_SERVICE);
@@ -65,11 +87,19 @@ public:
         paired=false;
         pairedHandle=BLE_HS_CONN_HANDLE_NONE;
         used=offset=0;
+        command.store(0);
         tx=nullptr;
         NimBLEDevice::deinit(true);
         passkey=0;
     }
     bool ready() const { return active && paired && used==offset; }
+    bool takeCommand(char& field, char& value) {
+        const uint16_t packed=command.exchange(0,std::memory_order_acquire);
+        if (!packed) return false;
+        field=char(packed>>8);
+        value=char(packed&0xff);
+        return true;
+    }
     bool send(const char* line) {
         if (!active || !paired || !tx) return false;
         size_t len=strlen(line);

@@ -84,9 +84,10 @@ void sendBle() {
     char line[110];
     // A leading newline lets the phone recover after a dropped notification.
     ble.send("\n");
-    snprintf(line,sizeof line,"S|1|%d|%lu|%s|%d|%s|%d\n",rx.store.count,
+    snprintf(line,sizeof line,"S|2|%d|%lu|%s|%d|%s|%d|%d|%d|%d|%d|%d|%d|%d\n",rx.store.count,
         (unsigned long)rx.frames,gpsState(),millivolts,
-        rx.error?"Offline":presets[rx.index].name,ui.masked);
+        rx.error?"Offline":presets[rx.index].name,ui.masked,ui.single,ui.metric,
+        ui.expiry,ui.timeout,ui.dim,ui.gps,storage);
     ble.send(line);
     for (int i=0;i<rx.store.count;i++) {
         const Node& n=rx.store.nodes[i];
@@ -98,6 +99,29 @@ void sendBle() {
         ble.send(line);
     }
     ble.send("E\n");
+}
+
+void applyBleSetting() {
+    char field, value;
+    if (!ble.takeCommand(field,value)) return;
+    const auto old=ui;
+    const int setting=value-'0';
+    switch (field) {
+    case 'P': ui.masked=setting; break;
+    case 'U': ui.metric=setting; break;
+    case 'R': ui.single=setting; break;
+    case 'E': ui.expiry=setting; break;
+    case 'S': ui.timeout=setting; break;
+    case 'L': ui.dim=setting; break;
+    case 'G': ui.gps=setting; break;
+    default: return;
+    }
+    if (ui.gps!=old.gps) gpsPower();
+    if (screenOK && ui.dim!=old.dim) oled.dim(ui.dim);
+    if (storage && ui.settings()!=old.settings())
+        storage=prefs.putUInt("prefs",ui.settings())==4;
+    lastPaint=millis()-1000;
+    lastBle=millis()-3000;
 }
 
 void press(uint32_t heldMs) {
@@ -163,7 +187,9 @@ void paint() {
         row(23,"%d %s  GPS %s",s.count,s.count==1?"node":"nodes",gpsState());
         if (millivolts) row(33,"%.2f V  %s",millivolts/1000.0,millivolts<3500?"LOW":"");
         else row(33,"Battery unavailable");
-        row(43,"%s  %s",ui.masked?"Private":"Visible",ble.active?"BLE on":"BLE off");
+        if (ble.active && !ble.paired)
+            row(43,"%s BLE %06lu",ui.masked?"Private":"Visible",(unsigned long)ble.passkey);
+        else row(43,"%s BLE %s",ui.masked?"Private":"Visible",ble.active?"paired":"off");
         if (!storage) hint="Settings not saved";
         break;
     case Positions:
@@ -255,13 +281,20 @@ void setup() {
     Wire.beginTransmission(0x3c);
     screenOK=(Wire.endTransmission()==0) && screenOK;
     storage=prefs.begin("mesh-stock",false);
-    if (storage) ui.load(prefs.getUInt("prefs",ui.settings()));
+    if (storage) {
+        ui.load(prefs.getUInt("prefs",ui.settings()));
+        if (!prefs.getBool("privacy-off-v1",false)) {
+            ui.masked=false;
+            storage=prefs.putUInt("prefs",ui.settings())==4;
+            if (storage) storage=prefs.putBool("privacy-off-v1",true)==1;
+        }
+    }
     if (screenOK) {
         oled.setTextWrap(false);
         oled.dim(ui.dim);
         oled.clearDisplay();
         header("MESH FINDER / V3");
-        row(24,"Stock OLED  v1.2-ble1");
+        row(24,"Stock OLED  v1.3-settings2");
         row(40,"Starting receiver...");
         oled.display();
     }
@@ -271,8 +304,9 @@ void setup() {
     gpsPower();
     SPI.begin(9,11,10,8);
     rx.tune(0,true);
+    ble.start();
     lastInput=millis();
-    Serial.printf("Mesh Finder stock v1.2-ble1 OLED=%d radioErr=%d prefs=%d\n",screenOK,rx.error,storage);
+    Serial.printf("Mesh Finder stock v1.3-settings2 OLED=%d radioErr=%d prefs=%d BLE=%d\n",screenOK,rx.error,storage,ble.active);
     paint();
 }
 void loop() {
@@ -280,11 +314,12 @@ void loop() {
     button();
     rx.poll(ui.single);
     ble.poll();
+    applyBleSetting();
     sampleActivity();
     uint32_t now=millis();
     rx.store.expire(now,ttlMinutes[ui.expiry]*60000UL);
     if (now-lastBattery>=30000) battery();
-    if (ble.active && now-lastBle>=3000) {
+    if (ble.ready() && now-lastBle>=3000) {
         lastBle=now;
         sendBle();
     }

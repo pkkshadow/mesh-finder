@@ -52,7 +52,7 @@ int main() {
     s.expire(31,10);
     assert(!s.count && s.selected==0);
     Controls c;
-    assert(c.masked && c.gps && !c.single);
+    assert(!c.masked && c.gps && !c.single);
     for (unsigned bits=0;bits<512;bits++) {
         Controls temp;
         temp.load(bits);

@@ -8,7 +8,7 @@ enum Item {Home, Bluetooth, Privacy, Units, Mode, Expiry, Screen, Brightness, Gp
 struct Controls {
     Page page=Overview;
     int cursor=0;
-    bool masked=true, single=false, metric=false, dim=false, gps=true;
+    bool masked=false, single=false, metric=false, dim=false, gps=true;
     int expiry=0, timeout=0;
     uint32_t settings() const {
         return uint32_t(masked) | (single<<1) | (metric<<2) | (dim<<3) | (gps<<4) |
