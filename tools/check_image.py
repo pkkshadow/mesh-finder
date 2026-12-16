@@ -22,7 +22,7 @@ check(0,0x8000)
 assert struct.unpack_from('<HBBII',image,0x8040)==(0x50aa,0,16,0x10000,0x330000)
 assert check(0x10000,0x340000)==len(image)
 assert image[0x9000:0xe000]==b'\xff'*0x5000
-assert b'Mesh Finder stock v1.1-rc3' in image and b'SAMPLEONLY' not in image
+assert b'Mesh Finder stock v1.2-ble1' in image and b'SAMPLEONLY' not in image
 if len(sys.argv)==1:
     assert image[0x10000:]==(build/'firmware.bin').read_bytes()
 print(sha256(image).hexdigest(),path.name)

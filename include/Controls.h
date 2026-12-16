@@ -4,7 +4,7 @@ namespace mf {
 constexpr int ttlMinutes[]={10,30,60,5};
 constexpr uint32_t sleepSeconds[]={60,120,0,30};
 enum Page {Overview, Positions, GPS, Activity, Menu, Access};
-enum Item {Home, Dashboard, Privacy, Units, Mode, Expiry, Screen, Brightness, GpsPower, Total};
+enum Item {Home, Bluetooth, Privacy, Units, Mode, Expiry, Screen, Brightness, GpsPower, Total};
 struct Controls {
     Page page=Overview;
     int cursor=0;
@@ -18,7 +18,7 @@ struct Controls {
         masked=v&1; single=v&2; metric=v&4; dim=v&8; gps=v&16;
         expiry=(v>>5)&3; timeout=(v>>7)&3;
     }
-    // Returns true when the caller needs to start or stop the access point.
+    // Returns true when the caller needs to start or stop Bluetooth.
     bool press(uint32_t heldMs,int& selected,int count) {
         if (heldMs>=2000) { page=Overview; return false; }
         bool hold=heldMs>=800;
@@ -36,7 +36,7 @@ struct Controls {
         if (!hold) { cursor=(cursor+1)%Total; return false; }
         switch (cursor) {
             case Home: page=Overview; break;
-            case Dashboard: page=Access; return true;
+            case Bluetooth: page=Access; return true;
             case Privacy: masked=!masked; break;
             case Units: metric=!metric; break;
             case Mode: single=!single; break;
