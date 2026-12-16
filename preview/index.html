@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mesh Finder · Stock V3</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0c1519;color:#f2f7f6;font:15px/1.45 system-ui,sans-serif;--green:#aaf3c3;--muted:#acc0c7;--border:#314248}
+main{max-width:930px;margin:auto;padding:22px 18px 42px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{margin:0 0 24px}h1{font-size:23px;letter-spacing:-.9px;margin:0}h2{font-size:17px;margin:0;letter-spacing:-.35px}
+small,.kicker,#state{font:600 11px/1.5 ui-monospace,monospace;text-transform:uppercase;letter-spacing:1.2px;color:var(--muted)}
+#state,.green{color:var(--green)}.panel{border:1px solid var(--border);border-radius:14px;background:#132026;padding:19px;margin-bottom:14px}
+p{margin:6px 0 0;color:var(--muted);font-size:14px}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:17px 0 22px}
+strong{display:block;font-size:clamp(18px,3vw,28px);font-weight:550;letter-spacing:-.8px;font-variant-numeric:tabular-nums}
+.chart{height:90px;border-bottom:1px solid #52646c;display:flex;gap:2%;align-items:end;margin:14px 0 7px;background:repeating-linear-gradient(0deg,transparent 0 29px,#22333b 29px 30px)}
+.chart i{flex:1;background:#65c9bd;border-radius:3px 3px 0 0}.chart i:last-child{background:var(--green)}
+.entry{display:grid;grid-template-columns:1fr 1.1fr 1.4fr auto;gap:9px;padding:14px 0;border-top:1px solid var(--border);font-variant-numeric:tabular-nums}
+.entry:first-child{margin-top:16px}.entry:last-child{padding-bottom:0}.entry span:last-child{color:var(--muted);text-align:right}
+#demo{display:grid;grid-template-columns:1fr 1.3fr;gap:24px;align-items:center;background:#1a2d34;border-color:#46606b}
+#demo[hidden]{display:none}#panel{font:clamp(13px,2.6vw,17px)/1.38 Consolas,monospace;color:#d7f4ff;background:#02070c;padding:12px;border:6px solid #11191e;box-shadow:inset 0 0 0 1px #394850;border-radius:12px;white-space:pre;margin:0 auto;width:calc(21ch + 36px)}
+#panel b{background:#d7f4ff;color:#02070c;font-weight:400;display:inline-block;width:100%}button{font:600 14px system-ui;border:1px solid #5d7882;border-radius:8px;padding:10px 14px;cursor:pointer;background:transparent;color:white}
+button:hover,button:focus-visible{background:#40555d}#tap{background:var(--green);color:#112c20;border-color:transparent}nav{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+#demo h2{font-size:22px;line-height:1.25;margin-top:5px}#state{text-align:right}button:active{transform:translateY(1px)}
+@media(max-width:630px){#demo{grid-template-columns:1fr;gap:12px}.stats,.entry{grid-template-columns:1fr 1fr}.entry span:nth-child(2){text-align:right}main{padding:16px 12px}.panel{padding:15px}#panel{font-size:15px}header{margin-bottom:16px}h1{font-size:20px}}
+</style></head><body><main>
+<header><div><div class=kicker>Heltec V3 &nbsp; / &nbsp; US 915</div><h1>Mesh Finder</h1></div><div id=state>Connecting</div></header>
+<section class=panel id=demo hidden>
+<div id=panel role=img aria-label="Simulated OLED"></div>
+<div><div class="kicker green">Try the stock OLED</div><h2>One button, four views</h2>
+<p>Tap to step through screens and positions. Hold PRG for 0.8 seconds to open settings. Tap to move and hold to apply. Hold for 2 seconds to go home.</p>
+<nav><button id=tap>Tap PRG</button><button id=hold>Hold PRG</button><button id=home>2s home</button></nav>
+<nav><button id=privacy>Show sample positions</button><button id=fix>Lose GPS fix</button></nav>
+<p id=note></p></div></section>
+<section class=panel>
+<div class=row><h2>Receiver</h2><span id=radio class=green></span></div>
+<div class=stats><div><small>Nodes</small><strong id=count></strong></div><div><small>Frames</small><strong id=frames></strong></div><div><small>GPS</small><strong id=gps></strong></div><div><small>Battery</small><strong id=battery></strong></div></div>
+<div class=row><h2>Frames per minute</h2><small id=peak></small></div>
+<div id=bars class=chart></div><div class=row><small>15 min ago</small><small>Now</small></div>
+<p id=summary></p></section>
+<section class=panel><div class=row><h2>Last reported positions</h2><small id=mask></small></div>
+<p id=details></p><div id=list></div></section>
+<p>Bearings use true north. Distances use the receiver’s current fix and the last reported position. A relayed position can be far from the radio that sent the frame.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id), put=(id,value)=>$(id).textContent=value;
+function draw(d){
+ put('radio',d.mode+' · '+d.preset);put('count',d.nodes.length);put('frames',d.frames);
+ put('gps',d.gps);put('battery',d.mv?(d.mv/1000).toFixed(2)+' V':'—');
+ const max=Math.max(...d.history);
+ put('peak','Peak '+max);$('bars').replaceChildren();
+ d.history.forEach(n=>{let el=document.createElement('i');el.style.height=(max?100*n/max:0)+'%';el.title=n+' frames';$('bars').append(el)});
+ put('summary',d.positions+' position reports · '+(d.sats<0?'Satellites unavailable':d.sats+' satellites')+' · '+Math.floor(d.uptime/60)+' min uptime');
+ put('mask',d.masked?'Privacy on':'Visible');
+ put('details',d.nodes.length?'Entries expire after '+d.ttl+' min. '+(d.masked?'Use PRG to reveal names and bearings.':'Displayed in device order.'):'Waiting for a public position report.');
+ $('list').replaceChildren();
+ d.nodes.forEach(n=>{
+   const a=document.createElement('div');a.className='entry';
+   for(const v of [n.label,n.preset,n.range,n.age+'s ago']){
+    let cell=document.createElement('span');cell.textContent=v;a.append(cell)
+   }
+   $('list').append(a)
+ });
+}
+async function poll(){
+ try{
+  const r=await fetch('/api',{cache:'no-store',signal:AbortSignal.timeout(4000)});
+  if(!r.ok)throw Error();
+  draw(await r.json());put('state','Live · 2 sec')
+ }catch{
+  put('state','Disconnected');$('list').replaceChildren();put('details','Reconnect to MeshFinder. Receiver totals above may be stale.');put('mask','')
+ }
+ setTimeout(poll,2000)
+}
+if(location.protocol!=='file:')poll();
+else {
+ $('demo').hidden=false;put('state','Preview · Sample data');
+ let page=0,cursor=0,index=0,masked=true,metric=false,single=false,gps=true,lock=true,dim=false,ap=false,expiry=0,timeout=0;
+ const names=['HILL','OAK','PINE'], ttl=[10,30,60,5], sleep=['60s','120s','Always','30s'];
+ function show(){
+  const fixed=gps&&lock, state=!gps?'Off':fixed?'Fix':'Searching', preset=single?'LongFast':'MediumFast';
+  const nodes=names.map((name,i)=>({label:masked?'Hidden':name,age:[12,55,112][i],preset:['LongFast','MediumFast','LongFast'][i],
+   range:masked?'Privacy on':!fixed?'Waiting for GPS':(metric?['074 E  2.1 km','319 NW  750 m','183 S  3.4 km']:['074 E  1.30 mi','319 NW  2461 ft','183 S  2.11 mi'])[i]}));
+  draw({masked,nodes,ttl:ttl[expiry],mode:single?'Fixed':'Cycle',preset,gps:state,sats:gps?fixed?9:3:-1,mv:3910,uptime:2680,positions:12,frames:86,history:[1,2,5,3,7,4,2,0,2,3,6,9,5,3,2]});
+  const n=nodes[index], menu=['Home      Open','WiFi      '+(ap?'Stop':'Start'),'Privacy   '+(masked?'On':'Off'),'Units     '+(metric?'Metric':'US'),'Radio     '+(single?'LongFast':'Cycle'),'Expiry    '+ttl[expiry]+' min','Screen    '+sleep[timeout],'Light     '+(dim?'Dim':'Normal'),'GPS power '+(gps?'On':'Off')];
+  let lines=[
+   ['MESH FINDER      V3',(single?'Fixed':'Cycle')+' / '+preset,'3 nodes  GPS '+state,'3.91 V',(masked?'Private':'Visible')+'  WiFi '+(ap?'on':'off')],
+   ['LAST POSITIONS',(index+1)+'/3  '+n.label,n.range,n.preset+' '+n.age+'s',masked?'Location hidden':'Lat '+['+40.00456','+40.00509','+39.96946'][index],masked?'':'Lon '+['-74.97629','-75.00578','-75.00210'][index]],
+   ['GPS / GT-U7','Receiver '+state,gps?(fixed?'9':'3')+' satellites':'Satellites --',fixed?'HDOP 1.1':'HDOP --',fixed?'Fix age 411 ms':'No current fix'],
+   ['ACTIVITY / 15 MIN','86 frames','12 positions','','▁▂▄▃▆▄▂ ▁▃▅█▄▃▂'],
+   ['SETTINGS',...menu.map((v,i)=>(i===cursor?'>':' ')+v).slice(cursor-cursor%4,cursor-cursor%4+4)],
+   ['PHONE DASHBOARD','WiFi MeshFinder','Key SAMPLEONLY12','http://192.168.4.1','Off in 600 sec']
+  ][page];
+  while(lines.length<6)lines.push('');
+  lines.push(page===4?'Tap move  Hold apply':page===5?'Tap home   Hold stop':'Tap next   Hold menu');
+  const title=document.createElement('b');title.textContent=lines.shift();
+  $('panel').replaceChildren(title,'\n'+lines.join('\n'));$('panel').style.opacity=dim?.65:1;
+  put('privacy',masked?'Show sample positions':'Hide sample positions');put('fix',lock?'Lose GPS fix':'Restore GPS fix');
+  put('note','Illustrative OLED. The phone preview stays visible here even when Wi-Fi is off.')
+ }
+ $('home').onclick=()=>{index=page=0;show()};
+ $('tap').onclick=()=>{if(page===4)cursor=(cursor+1)%9;else if(page===1&&index<2)index++;else{page=page===5?0:(page+1)%4;index=0}show()};
+ $('hold').onclick=()=>{
+  if(page===5){ap=false;page=0}
+  else if(page!==4){page=4;cursor=0}
+  else switch(cursor){case 0:page=0;break;case 1:ap=!ap;page=ap?5:0;break;case 2:masked=!masked;break;case 3:metric=!metric;break;case 4:single=!single;break;case 5:expiry=(expiry+1)%4;break;case 6:timeout=(timeout+1)%4;break;case 7:dim=!dim;break;case 8:gps=!gps}
+  show()
+ };
+ $('privacy').onclick=()=>{masked=!masked;show()};$('fix').onclick=()=>{lock=!lock;gps=true;show()};show()
+}
+</script></body></html>
