@@ -1,13 +1,11 @@
 #include <Arduino.h>
 #include <Adafruit_SSD1306.h>
 #include <TinyGPSPlus.h>
-#include <WiFi.h>
-#include <WebServer.h>
 #include <Preferences.h>
 #include <esp_timer.h>
 #include "Receiver.h"
 #include "Controls.h"
-#include "WebPage.h"
+#include "BleLink.h"
 
 namespace {
 using namespace mf;
@@ -17,12 +15,10 @@ Preferences prefs;
 Adafruit_SSD1306 oled(128,64,&Wire,21);
 TinyGPSPlus gps;
 HardwareSerial uart(1);
-WebServer web(80);
-bool screenOK=false, storage=false, asleep=false, online=false;
-uint32_t lastInput=0, lastPaint=0, lastSentence=0, lastBattery=0, apSince=0;
+BleLink ble;
+bool screenOK=false, storage=false, asleep=false;
+uint32_t lastInput=0, lastPaint=0, lastSentence=0, lastBattery=0, lastBle=0;
 int millivolts=0;
-char password[13]{};
-constexpr uint32_t apLifetime=600000;
 uint32_t uptime() { return uint32_t(esp_timer_get_time()/1000000); }
 uint32_t activity[15]{}, baseline=0, minute=0;
 void sampleActivity() {
@@ -83,49 +79,60 @@ void nodeText(const Node& n, char (&label)[12], char (&range)[22]) {
     rangeText(range,sizeof range,TinyGPSPlus::distanceBetween(y,x,a,b),
               TinyGPSPlus::courseTo(y,x,a,b),ui.metric);
 }
-void api() {
-    // All dynamic strings are fixed labels, formatted numbers or restricted callsigns.
-    String json;
-    json.reserve(4096);
-    char buf[320];
-    snprintf(buf,sizeof buf,
-        "{\"gps\":\"%s\",\"sats\":%d,\"mv\":%d,\"uptime\":%lu,\"masked\":%s,"
-        "\"mode\":\"%s\",\"preset\":\"%s\",\"frames\":%lu,\"positions\":%lu,"
-        "\"ttl\":%d,\"history\":[",gpsState(),sats(),millivolts,(unsigned long)uptime(),
-        ui.masked?"true":"false",ui.single?"Fixed":"Cycle",rx.error?"Offline":presets[rx.index].name,
-        (unsigned long)rx.frames,(unsigned long)rx.positions,ttlMinutes[ui.expiry]);
-    json+=buf;
-    for (int i=0;i<15;i++) { if (i) json+=','; json+=activity[i]; }
-    json+="],\"nodes\":[";
+void sendBle() {
+    if (!ble.ready()) return;
+    char line[320];
+    // A leading newline lets the phone recover after a dropped notification.
+    ble.send("\n");
+    snprintf(line,sizeof line,"S|3|%d|%lu|%s|%d|%s|%d|%d|%d|%d|%d|%d|%d|%d\n",rx.store.count,
+        (unsigned long)rx.frames,gpsState(),millivolts,
+        rx.error?"Offline":presets[rx.index].name,ui.masked,ui.single,ui.metric,
+        ui.expiry,ui.timeout,ui.dim,ui.gps,storage);
+    ble.send(line);
     for (int i=0;i<rx.store.count;i++) {
         const Node& n=rx.store.nodes[i];
         char label[12], range[22];
         nodeText(n,label,range);
-        snprintf(buf,sizeof buf,
-            "%s{\"label\":\"%s\",\"range\":\"%s\",\"age\":%lu,\"preset\":\"%s\",\"rssi\":%d,\"type\":\"%s\",\"posAge\":%ld}",
-            i?",":"",label,range,(unsigned long)((millis()-n.heard)/1000),presets[n.preset].name,n.rssi,n.type(),
-            n.positioned?long((millis()-n.positionTime)/1000):-1L);
-        json+=buf;
+        char id[9]{};
+        if (!ui.masked) snprintf(id,sizeof id,"%08lx",(unsigned long)n.id);
+        char lat[18]{}, lon[18]{}, alt[16]{};
+        if (!ui.masked && n.positioned) {
+            snprintf(lat,sizeof lat,"%.7f",n.lat*1e-7);
+            snprintf(lon,sizeof lon,"%.7f",n.lon*1e-7);
+            if(n.hasAltitude) snprintf(alt,sizeof alt,"%ld",(long)n.altitude);
+        }
+        snprintf(line,sizeof line,"N|%d|%s|%s|%d|%lu|%s|%s|%s|%s|%s|%s|%d|%d|%d|%.2f|%.1f|%.1f|%.1f|%.1f|%.1f|%s|%ld|%.1f|%d\n",i,label,
+            presets[n.preset].name,n.rssi,
+            (unsigned long)((millis()-n.heard)/1000),n.type(),range,id,lat,lon,
+            ui.masked?"":n.fullName,n.hardware,n.role,n.battery,n.voltage,
+            n.channelUse,n.airUse,n.temperature,n.humidity,n.pressure,alt,
+            n.positioned?(long)((millis()-n.positionTime)/1000):-1L,n.snr,n.hops);
+        ble.send(line);
     }
-    json+="]}";
-    web.sendHeader("Cache-Control","no-store");
-    web.send(200,"application/json",json);
+    ble.send("E\n");
 }
-void stopWeb() {
-    web.stop();
-    WiFi.softAPdisconnect(true);
-    WiFi.mode(WIFI_OFF);
-    memset(password,0,sizeof password);
-    online=false;
-    if (ui.page==Access) ui.page=Overview;
-}
-void startWeb() {
-    WiFi.mode(WIFI_AP);
-    const char alphabet[]="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    for (int i=0;i<12;i++) password[i]=alphabet[esp_random()&31];
-    online=WiFi.softAP("MeshFinder",password,1,0,2);
-    if (online) { web.begin(); apSince=millis(); }
-    else { WiFi.mode(WIFI_OFF); memset(password,0,sizeof password); }
+
+void applyBleSetting() {
+    char field, value;
+    if (!ble.takeCommand(field,value)) return;
+    const auto old=ui;
+    const int setting=value-'0';
+    switch (field) {
+    case 'P': ui.masked=setting; break;
+    case 'U': ui.metric=setting; break;
+    case 'R': ui.single=setting; break;
+    case 'E': ui.expiry=setting; break;
+    case 'S': ui.timeout=setting; break;
+    case 'L': ui.dim=setting; break;
+    case 'G': ui.gps=setting; break;
+    default: return;
+    }
+    if (ui.gps!=old.gps) gpsPower();
+    if (screenOK && ui.dim!=old.dim) oled.dim(ui.dim);
+    if (storage && ui.settings()!=old.settings())
+        storage=prefs.putUInt("prefs",ui.settings())==4;
+    lastPaint=millis()-1000;
+    lastBle=millis()-3000;
 }
 
 void press(uint32_t heldMs) {
@@ -138,8 +145,8 @@ void press(uint32_t heldMs) {
     }
     auto old=ui;
     if (ui.press(heldMs,rx.store.selected,rx.store.count)) {
-        if (online) stopWeb();
-        else if (ui.page==Access) startWeb();
+        if (ble.active) ble.stop();
+        else if (ui.page==Access) ble.start();
     }
     if (ui.gps!=old.gps) gpsPower();
     if (screenOK && ui.dim!=old.dim) oled.dim(ui.dim);
@@ -191,7 +198,9 @@ void paint() {
         row(23,"%d %s  GPS %s",s.count,s.count==1?"node":"nodes",gpsState());
         if (millivolts) row(33,"%.2f V  %s",millivolts/1000.0,millivolts<3500?"LOW":"");
         else row(33,"Battery unavailable");
-        row(43,"%s  %s",ui.masked?"Private":"Visible",online?"WiFi on":"WiFi off");
+        if (ble.active && !ble.paired)
+            row(43,"%s BLE %06lu",ui.masked?"Private":"Visible",(unsigned long)ble.passkey);
+        else row(43,"%s BLE %s",ui.masked?"Private":"Visible",ble.active?"paired":"off");
         if (!storage) hint="Settings not saved";
         break;
     case Positions:
@@ -239,8 +248,8 @@ void paint() {
         break;
     case Menu: {
         header("SETTINGS");
-        const char* labels[]={"Home","WiFi","Privacy","Units","Radio","Expiry","Screen","Light","GPS power"};
-        const char* values[]={"Open",online?"Stop":"Start",ui.masked?"On":"Off",ui.metric?"Metric":"US",
+        const char* labels[]={"Home","Bluetooth","Privacy","Units","Radio","Expiry","Screen","Light","GPS power"};
+        const char* values[]={"Open",ble.active?"Stop":"Start",ui.masked?"On":"Off",ui.metric?"Metric":"US",
             ui.single?"LongFast":"Cycle","","",ui.dim?"Dim":"Normal",ui.gps?"On":"Off"};
         for (int i=0;i<4;i++) {
             int k=(ui.cursor/4)*4+i;
@@ -258,14 +267,13 @@ void paint() {
         break;
     }
     case Access:
-        header("PHONE DASHBOARD");
-        if (online) {
-            row(13,"WiFi MeshFinder");
-            row(23,"Key %s",password);
-            row(33,"http://192.168.4.1");
-            row(43,"Off in %lu sec",(unsigned long)((apLifetime-(millis()-apSince))/1000));
-        } else row(23,"WiFi failed");
-        hint="Tap home   Hold stop";
+        header("BLUETOOTH PAIRING");
+        if (ble.active) {
+            row(13,"Mesh Finder");
+            row(25,"Code %06lu",(unsigned long)ble.passkey);
+            row(39,ble.paired?"Paired":"Waiting for phone");
+        } else row(23,"Bluetooth failed");
+        hint="Hold stop  Tap home";
         break;
     }
     row(56,"%s",hint);
@@ -284,13 +292,20 @@ void setup() {
     Wire.beginTransmission(0x3c);
     screenOK=(Wire.endTransmission()==0) && screenOK;
     storage=prefs.begin("mesh-stock",false);
-    if (storage) ui.load(prefs.getUInt("prefs",ui.settings()));
+    if (storage) {
+        ui.load(prefs.getUInt("prefs",ui.settings()));
+        if (!prefs.getBool("privacy-off-v1",false)) {
+            ui.masked=false;
+            storage=prefs.putUInt("prefs",ui.settings())==4;
+            if (storage) storage=prefs.putBool("privacy-off-v1",true)==1;
+        }
+    }
     if (screenOK) {
         oled.setTextWrap(false);
         oled.dim(ui.dim);
         oled.clearDisplay();
         header("MESH FINDER / V3");
-        row(24,"Stock OLED  v1.1-rc3");
+        row(24,"Stock OLED  v1.4-details");
         row(40,"Starting receiver...");
         oled.display();
     }
@@ -298,26 +313,26 @@ void setup() {
     battery();
     pinMode(46,OUTPUT);
     gpsPower();
-    WiFi.persistent(false);
-    web.on("/",HTTP_GET,[]{ web.send_P(200,"text/html; charset=utf-8",dashboard); });
-    web.on("/api",HTTP_GET,api);
     SPI.begin(9,11,10,8);
     rx.tune(0,true);
+    ble.start();
     lastInput=millis();
-    Serial.printf("Mesh Finder stock v1.1-rc3 OLED=%d radioErr=%d prefs=%d\n",screenOK,rx.error,storage);
+    Serial.printf("Mesh Finder stock v1.4-details OLED=%d radioErr=%d prefs=%d BLE=%d\n",screenOK,rx.error,storage,ble.active);
     paint();
 }
 void loop() {
     while (ui.gps && uart.available()) if (gps.encode(uart.read())) lastSentence=millis();
     button();
     rx.poll(ui.single);
+    ble.poll();
+    applyBleSetting();
     sampleActivity();
     uint32_t now=millis();
     rx.store.expire(now,ttlMinutes[ui.expiry]*60000UL);
     if (now-lastBattery>=30000) battery();
-    if (online) {
-        if (millis()-apSince>=apLifetime) stopWeb();
-        else web.handleClient();
+    if (ble.ready() && now-lastBle>=3000) {
+        lastBle=now;
+        sendBle();
     }
     static uint32_t health=0;
     if (now-health>=30000) {
