@@ -85,4 +85,8 @@ For host tests compile `tests/core.cpp` with a C++17 compiler and `include` on t
 
 Before promoting RC3, check the onboard screen, PRG wake and menu, GPS acquisition and loss, one known public report, expiry, power cycling, battery readings and dashboard shutdown on a stock V3. The serial health log uses 115200 baud and omits position data and passwords.
 
-See [LICENSE](LICENSE).
+## License
+
+The original Mesh Finder source, preview, tools and documentation in this revision are licensed under [MITNC-1.0](LICENSE). Third-party libraries retain their own licenses.
+
+The previously published `mesh-finder-merged.bin` and RC1–RC3 images in `firmware/` retain their [GPL-3.0 terms](firmware/LICENSE-GPL-3.0).
